@@ -665,6 +665,49 @@ def get_knowledge_map() -> dict:
     return quiz_service.get_progress()
 
 
+def build_weak_topics_brief(limit: int = 3) -> str:
+    """复用现有错题复盘状态，提取最需追问的薄弱知识点供模拟面试官参考。"""
+    if limit <= 0:
+        return ""
+    dashboard = get_dashboard()
+    picked: list[tuple[str, int]] = []
+    seen_ids: set[str] = set()
+    for bucket in (dashboard.get("tasks") or [], dashboard.get("today_tasks") or []):
+        for task in bucket:
+            topic_id = str(task.get("topic_id") or "")
+            topic = str(task.get("topic") or "").strip()
+            count = int(task.get("due_count") or 0)
+            if not topic or topic == "未分类" or topic_id in seen_ids:
+                continue
+            seen_ids.add(topic_id)
+            picked.append((topic, max(1, count)))
+            if len(picked) >= limit:
+                break
+        if len(picked) >= limit:
+            break
+    if len(picked) < limit:
+        counts: dict[str, int] = {}
+        labels: dict[str, str] = {}
+        for item in _load_state()["records"]:
+            if item.get("status") != "active":
+                continue
+            topic_id = str(item.get("topic_id") or _normalise_topic_id(item.get("topic") or ""))
+            topic = str(item.get("topic") or "").strip()
+            if not topic or topic == "未分类" or topic_id in seen_ids:
+                continue
+            counts[topic_id] = counts.get(topic_id, 0) + 1
+            labels.setdefault(topic_id, topic)
+        for topic_id, count in sorted(counts.items(), key=lambda pair: (-pair[1], labels[pair[0]])):
+            picked.append((labels[topic_id], count))
+            if len(picked) >= limit:
+                break
+    if not picked:
+        return ""
+    lines = ["【候选人近期薄弱知识点（来自错题复盘，可在合适时机结合岗位追问以检验掌握情况，不要生硬报题号）】"]
+    lines.extend(f"- {topic}（待巩固 {count} 题）" for topic, count in picked)
+    return "\n".join(lines)
+
+
 def generate_practice_paper(
     topic_id: str,
     total: int = 5,

@@ -1,7 +1,9 @@
 import json
 import re
+import threading
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 from ..config import settings
@@ -23,6 +25,7 @@ MAX_RESUME_CHARS = 60_000
 SINGLE_PASS_CHARS = 6_000
 SEGMENT_CHARS = 4_500
 PARSE_MAX_TOKENS = 8_000
+PARSE_CONCURRENCY = 3
 
 # 简历中常见的板块标题，用来找自然切分点，避免把一个项目劈成两半。
 SECTION_RE = re.compile(
@@ -321,18 +324,46 @@ def parse_resume(text: str, job_id: str = "", on_progress=None) -> dict:
     done: dict[int, dict] = state.get("segments", {}) if state else {}
 
     failures: list[str] = []
-    for index, segment in enumerate(segments):
-        if index in done:
-            continue
-        if on_progress:
-            on_progress(index, total)
+    pending = [index for index in range(total) if index not in done]
+    state_lock = threading.Lock()
+    completed_count = len(done)
+
+    def _run_segment(idx: int) -> tuple[int, dict | None, str]:
         try:
-            done[index] = _parse_one(segment, index, total)
+            return idx, _parse_one(segments[idx], idx, total), ""
         except llm_service.LlmError as exc:
-            failures.append(f"第 {index + 1} 段：{exc}")
-            continue
-        if job_id:
-            _save_parse_state(job_id, total, done)
+            return idx, None, f"第 {idx + 1} 段：{exc}"
+
+    if len(pending) == 1:
+        idx = pending[0]
+        if on_progress:
+            on_progress(completed_count, total)
+        _, parsed, err = _run_segment(idx)
+        if err:
+            failures.append(err)
+        elif parsed is not None:
+            done[idx] = parsed
+            completed_count += 1
+            if job_id:
+                _save_parse_state(job_id, total, done)
+    elif len(pending) > 1:
+        if on_progress:
+            on_progress(completed_count, total)
+        with ThreadPoolExecutor(max_workers=min(PARSE_CONCURRENCY, len(pending))) as pool:
+            futures = [pool.submit(_run_segment, idx) for idx in pending]
+            for fut in as_completed(futures):
+                idx, parsed, err = fut.result()
+                with state_lock:
+                    if err:
+                        failures.append(err)
+                        continue
+                    if parsed is not None:
+                        done[idx] = parsed
+                        completed_count += 1
+                        if job_id:
+                            _save_parse_state(job_id, total, done)
+                        if on_progress:
+                            on_progress(completed_count, total)
 
     if not done:
         detail = failures[0] if failures else "模型没有返回可用内容。"

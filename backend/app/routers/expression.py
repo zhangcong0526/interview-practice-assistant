@@ -92,7 +92,7 @@ async def transcribe_clip(file: UploadFile = File(...)):
 
 
 @router.get("/progress")
-async def get_progress(limit: int = Query(default=30, ge=1, le=200)):
+async def get_progress():
     return expression_service.progress()
 
 

@@ -1,7 +1,7 @@
 from fastapi import APIRouter, HTTPException
 
 from ..schemas import LlmModelsRequest, LlmConfigTestRequest, LlmConfigUpdate
-from ..services import llm_config
+from ..services import llm, llm_config
 
 router = APIRouter(prefix="/api/config", tags=["config"])
 
@@ -35,3 +35,8 @@ async def list_llm_models(request: LlmModelsRequest):
         return llm_config.list_models(request)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
+
+
+@router.get("/llm/stats")
+async def read_llm_stats():
+    return llm.get_llm_stats()

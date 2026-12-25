@@ -85,6 +85,102 @@ interface ReviewRecordGroup {
 }
 
 const ERROR_CAUSES = ['概念不清', '概念混淆', '粗心', '超纲'] as const
+const PAGE_SIZE = 10
+
+function paginate<T>(items: T[], page: number, pageSize = PAGE_SIZE) {
+  const total = items.length
+  const totalPages = Math.max(1, Math.ceil(total / pageSize))
+  const currentPage = Math.min(Math.max(1, page), totalPages)
+  const start = (currentPage - 1) * pageSize
+  return {
+    items: items.slice(start, start + pageSize),
+    total,
+    totalPages,
+    currentPage,
+    startIndex: total === 0 ? 0 : start + 1,
+    endIndex: Math.min(start + pageSize, total),
+  }
+}
+
+function PaginationBar({
+  total,
+  currentPage,
+  totalPages,
+  onChange,
+  label = '条',
+  position = 'bottom',
+}: {
+  total: number
+  currentPage: number
+  totalPages: number
+  onChange: (nextPage: number) => void
+  label?: string
+  position?: 'top' | 'bottom'
+}) {
+  if (total === 0) return null
+  const pageNumbers: number[] = []
+  for (let p = 1; p <= totalPages; p += 1) {
+    if (p === 1 || p === totalPages || Math.abs(p - currentPage) <= 1) {
+      pageNumbers.push(p)
+    }
+  }
+  return (
+    <div
+      className={`flex flex-wrap items-center justify-between gap-3 text-xs ${
+        position === 'top'
+          ? 'mt-2 rounded-xl border border-stone-200/80 bg-[#fffdf9] px-4 py-2.5 shadow-sm'
+          : 'mt-4 border-t border-stone-200 pt-3'
+      }`}
+    >
+      <p className="text-stone-500">
+        共 <span className="font-semibold tabular-nums text-stone-900">{total}</span> {label} · 每页最多{' '}
+        <span className="font-semibold tabular-nums text-stone-900">{PAGE_SIZE}</span> {label} · 第{' '}
+        <span className="font-semibold tabular-nums text-stone-900">{currentPage}</span> /{' '}
+        <span className="font-semibold tabular-nums text-stone-900">{totalPages}</span> 页
+      </p>
+      {totalPages > 1 && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            className="rounded-lg border border-stone-200 bg-white px-2.5 py-1 text-xs font-medium text-stone-700 transition hover:bg-stone-50 disabled:cursor-not-allowed disabled:opacity-40"
+            disabled={currentPage <= 1}
+            onClick={() => onChange(currentPage - 1)}
+          >
+            上一页
+          </button>
+          {pageNumbers.map((p, idx) => {
+            const prev = pageNumbers[idx - 1]
+            const showEllipsis = prev !== undefined && p - prev > 1
+            return (
+              <span key={p} className="inline-flex items-center gap-1.5">
+                {showEllipsis && <span className="px-1 text-stone-400">…</span>}
+                <button
+                  type="button"
+                  onClick={() => onChange(p)}
+                  className={`min-w-7 rounded-lg px-2 py-1 text-xs font-medium tabular-nums transition ${
+                    p === currentPage
+                      ? 'bg-stone-900 text-stone-50'
+                      : 'border border-stone-200 bg-white text-stone-700 hover:bg-stone-50'
+                  }`}
+                >
+                  {p}
+                </button>
+              </span>
+            )
+          })}
+          <button
+            type="button"
+            className="rounded-lg border border-stone-200 bg-white px-2.5 py-1 text-xs font-medium text-stone-700 transition hover:bg-stone-50 disabled:cursor-not-allowed disabled:opacity-40"
+            disabled={currentPage >= totalPages}
+            onClick={() => onChange(currentPage + 1)}
+          >
+            下一页
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
 const REVIEW_TABS: { value: ReviewTab; label: string; icon: typeof CalendarClock }[] = [
   { value: 'today', label: '今日复习', icon: CalendarClock },
   { value: 'knowledge', label: '知识地图', icon: Layers },
@@ -158,6 +254,8 @@ export function WrongReviewPage({
   const [knowledgeView, setKnowledgeView] = useState<'module' | 'document'>('module')
   const [expandedDocument, setExpandedDocument] = useState('')
   const [documentPracticeBusy, setDocumentPracticeBusy] = useState('')
+  const [todayPage, setTodayPage] = useState(1)
+  const [allPage, setAllPage] = useState(1)
   const [syncBusy, setSyncBusy] = useState(false)
   const [syncMessage, setSyncMessage] = useState('')
 
@@ -451,38 +549,55 @@ export function WrongReviewPage({
     : []
   return (
     <div className="space-y-5">
-      <section className="tool-card">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="flex items-center gap-2 text-base font-semibold text-zinc-900">
-              <BookOpenCheck className="size-5 text-emerald-600" aria-hidden="true" />
-              错题复盘
-            </h2>
-            <p className="mt-1 text-sm text-zinc-500">
-              普通刷题答对不移出复盘，复盘练习通过才进入下一段间隔。
+      <section className="tool-card space-y-5">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h2 className="flex items-center gap-2 text-xl font-bold tracking-tight text-stone-900">
+                <BookOpenCheck className="size-5 text-amber-700" aria-hidden="true" />
+                错题复盘
+              </h2>
+              {dashboard && (
+                <span className="rounded-full bg-emerald-700/10 px-2.5 py-0.5 text-xs font-semibold text-emerald-800">
+                  连续完成 {dashboard.current_streak ?? 0} 天
+                </span>
+              )}
+              {dashboard && (dashboard.today_new_count ?? 0) > 0 && (
+                <span className="rounded-full bg-amber-700/10 px-2.5 py-0.5 text-xs font-semibold text-amber-800">
+                  今日新错 {dashboard.today_new_count}
+                </span>
+              )}
+            </div>
+            <p className="text-[13px] text-stone-500">
+              普通刷题答对不移出复盘，复盘练习通过才按 1 → 3 → 7 → 15 天进入下一段间隔。
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {dashboard && (
-              <span className="rounded-lg bg-zinc-100 px-3 py-1.5 text-xs font-medium text-zinc-700">
-                今日待复盘 {dashboard.due_count} · 待巩固 {dashboard.active_count} ·
-                已掌握 {dashboard.graduated_count}
-              </span>
-            )}
-            {dashboard && (dashboard.today_new_count ?? 0) > 0 && (
-              <span className="rounded-lg bg-amber-50 px-3 py-1.5 text-xs font-medium text-amber-800">
-                今日新错 {dashboard.today_new_count}
-              </span>
-            )}
-            {dashboard && (
-              <span className="rounded-lg bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-700">
-                连续完成 {dashboard.current_streak ?? 0} 天
-              </span>
-            )}
+            <div className="editorial-nav-group flex flex-wrap items-center gap-0.5 rounded-xl p-1">
+              {REVIEW_TABS.map((item) => {
+                const Icon = item.icon
+                return (
+                  <button
+                    key={item.value}
+                    type="button"
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-sm transition ${
+                      tab === item.value
+                        ? 'editorial-nav-active font-semibold'
+                        : 'text-stone-500 hover:text-stone-800'
+                    }`}
+                    onClick={() => setTab(item.value)}
+                    aria-pressed={tab === item.value}
+                  >
+                    <Icon className="size-4" aria-hidden="true" />
+                    {item.label}
+                  </button>
+                )
+              })}
+            </div>
             {(dashboard?.sync_pending_count ?? 0) > 0 && (
               <button
                 type="button"
-                className="secondary-btn px-3 py-2 text-xs"
+                className="secondary-btn h-9 px-3 text-xs"
                 onClick={() => void handleRetrySync()}
                 disabled={syncBusy}
               >
@@ -494,42 +609,39 @@ export function WrongReviewPage({
                 重试同步（{dashboard?.sync_pending_count}）
               </button>
             )}
-            <button type="button" className="secondary-btn px-3 py-2 text-xs" onClick={onBackToQuiz}>
+            <button type="button" className="secondary-btn h-9 px-3 text-xs" onClick={onBackToQuiz}>
               <ArrowLeft className="size-3.5" aria-hidden="true" />
-              回到在线刷题
+              在线刷题
             </button>
           </div>
         </div>
 
-        {syncMessage && (
-          <p className="mt-3 text-xs leading-5 text-zinc-600">{syncMessage}</p>
+        {dashboard && (
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div className="rounded-xl bg-[#f2eee6] p-4">
+              <p className="text-xs text-stone-500">今日待复盘</p>
+              <p className="mt-1 text-2xl font-bold tabular-nums tracking-tight text-stone-900">
+                {dashboard.due_count}
+              </p>
+            </div>
+            <div className="rounded-xl bg-[#f2eee6] p-4">
+              <p className="text-xs text-stone-500">待巩固知识点</p>
+              <p className="mt-1 text-2xl font-bold tabular-nums tracking-tight text-stone-900">
+                {dashboard.tasks.length}
+              </p>
+            </div>
+            <div className="rounded-xl bg-[#f2eee6] p-4">
+              <p className="text-xs text-stone-500">已掌握题目</p>
+              <p className="mt-1 text-2xl font-bold tabular-nums tracking-tight text-stone-900">
+                {dashboard.graduated_count}
+              </p>
+            </div>
+          </div>
         )}
 
-        <div className="mt-4 flex flex-wrap gap-2">
-          {REVIEW_TABS.map((item) => {
-            const Icon = item.icon
-            const switchTab = () => {
-              setTab(item.value)
-            }
-            return (
-              <button
-                key={item.value}
-                type="button"
-                className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm transition ${
-                tab === item.value
-                    ? 'border-emerald-500 bg-emerald-600 text-white'
-                    : 'border-zinc-300 bg-white text-zinc-600 hover:border-emerald-300'
-                }`}
-                onClick={switchTab}
-                aria-pressed={tab === item.value}
-              >
-                <Icon className="size-4" aria-hidden="true" />
-                {item.label}
-              </button>
-            )
-          })}
-        </div>
-
+        {syncMessage && (
+          <p className="text-xs leading-5 text-stone-600">{syncMessage}</p>
+        )}
       </section>
 
       {loading && (
@@ -652,10 +764,28 @@ export function WrongReviewPage({
               今天没有到期错题，也没有新的错题动态。继续保持每天练习，复盘会按 1 天 → 3 天 → 7 天 → 15 天自动排期。
             </section>
           )}
-          {dashboard && dashboard.tasks.length > 0 && (
-            <p className="text-sm font-semibold text-zinc-900">到期复习</p>
-          )}
-          {dashboard?.tasks.map((task) => {
+          {dashboard && dashboard.tasks.length > 0 && (() => {
+            const paged = paginate(dashboard.tasks, todayPage)
+            return (
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-sm font-semibold text-zinc-900">到期复习</p>
+                  <span className="text-xs text-zinc-500">
+                    共 {paged.total} 个知识点 · 计划分 {paged.totalPages} 页
+                  </span>
+                </div>
+                <PaginationBar
+                  total={paged.total}
+                  currentPage={paged.currentPage}
+                  totalPages={paged.totalPages}
+                  onChange={setTodayPage}
+                  label="个知识点"
+                  position="top"
+                />
+              </div>
+            )
+          })()}
+          {paginate(dashboard?.tasks ?? [], todayPage).items.map((task) => {
             const open = expandedTask === task.topic_id
             return (
               <section key={task.topic_id} className="tool-card">
@@ -1051,7 +1181,10 @@ export function WrongReviewPage({
               <input
                 className="text-input pl-9"
                 value={keyword}
-                onChange={(event) => setKeyword(event.target.value)}
+                onChange={(event) => {
+                  setKeyword(event.target.value)
+                  setAllPage(1)
+                }}
                 placeholder="搜索知识点、题干或来源"
               />
             </div>
@@ -1060,7 +1193,10 @@ export function WrongReviewPage({
               title="已掌握：完成 1/3/7/15 天间隔复习；已移除：手动移出错题本，仅保留历史记录。"
               className="h-11 rounded-lg border border-zinc-300 bg-white px-3 text-sm text-zinc-700"
               value={statusFilter}
-              onChange={(event) => setStatusFilter(event.target.value as RecordStatusFilter)}
+              onChange={(event) => {
+                setStatusFilter(event.target.value as RecordStatusFilter)
+                setAllPage(1)
+              }}
             >
               <option value="all">全部状态</option>
               <option value="active">待巩固</option>
@@ -1075,12 +1211,26 @@ export function WrongReviewPage({
             <>
               <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
                 <p className="text-xs text-zinc-500">
-                  共 {filteredRecords.length} 道错题，按 {recordGroups.length} 个知识点聚合
+                  共 {filteredRecords.length} 道错题，按 {recordGroups.length} 个知识点聚合（计划分{' '}
+                  {Math.max(1, Math.ceil(recordGroups.length / PAGE_SIZE))} 页）
                 </p>
                 <span className="text-xs text-zinc-400">展开后可查看原题并重做</span>
               </div>
+              {(() => {
+                const paged = paginate(recordGroups, allPage)
+                return (
+                  <PaginationBar
+                    total={paged.total}
+                    currentPage={paged.currentPage}
+                    totalPages={paged.totalPages}
+                    onChange={setAllPage}
+                    label="个知识点"
+                    position="top"
+                  />
+                )
+              })()}
               <div className="mt-3 space-y-3">
-                {recordGroups.map((group) => {
+                {paginate(recordGroups, allPage).items.map((group) => {
                   const expansionKey = `all:${group.key}`
                   const open = expandedTask === expansionKey
                   const redoRecords = group.records.filter(

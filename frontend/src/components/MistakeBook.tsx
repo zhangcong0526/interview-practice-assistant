@@ -157,7 +157,7 @@ function WeakTopicCard({
       </p>
       <button
         type="button"
-        className="mt-1.5 inline-flex items-center gap-1 rounded-md bg-emerald-600 px-1.5 py-0.5 text-[11px] font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-60"
+        className="mt-1.5 inline-flex items-center gap-1 rounded-lg bg-stone-900 px-2 py-1 text-[11px] font-semibold text-stone-50 transition hover:bg-stone-800 disabled:opacity-60"
         onClick={onPractice}
         disabled={Boolean(practiceBusy)}
       >
@@ -227,26 +227,26 @@ export function MistakeBook({
 
   return (
     <section className="tool-card">
-      <h2 className="flex items-center gap-2 text-base font-semibold text-zinc-900">
-        <BookMarked className="size-5 text-emerald-600" aria-hidden="true" />
+      <h2 className="flex items-center gap-2 text-base font-semibold text-stone-900">
+        <BookMarked className="size-5 text-amber-700" aria-hidden="true" />
         错题复盘入口
       </h2>
 
       <button
         type="button"
-        className="mt-4 w-full rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-left transition hover:border-emerald-300 hover:bg-emerald-100"
+        className="mt-4 w-full rounded-xl border border-amber-700/20 bg-amber-700/[0.06] p-4 text-left transition hover:border-amber-700/35 hover:bg-amber-700/[0.10]"
         onClick={onOpenReview}
       >
         <span className="flex items-center justify-between gap-3">
           <span>
-            <span className="block text-sm font-semibold text-emerald-900">今日待复盘</span>
-            <span className="mt-1 block text-xs leading-5 text-emerald-800">
+            <span className="block text-sm font-semibold text-stone-900">今日待复盘</span>
+            <span className="mt-1 block text-xs leading-5 text-stone-600">
               {hasData
                 ? `${reviewDueCount} 道到期 · ${progress?.mistake_count ?? 0} 道在错题本`
                 : '交卷后错题会自动进入间隔复习'}
             </span>
           </span>
-          <ArrowRight className="size-4 shrink-0 text-emerald-700" aria-hidden="true" />
+          <ArrowRight className="size-4 shrink-0 text-amber-800" aria-hidden="true" />
         </span>
       </button>
 

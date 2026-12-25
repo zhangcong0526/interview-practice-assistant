@@ -12,6 +12,7 @@ import {
   Play,
   RotateCcw,
   Settings,
+  BookOpen,
   BookOpenCheck,
   X,
 } from 'lucide-react'
@@ -63,7 +64,7 @@ import type {
 
 type Phase = 'input' | 'analyzing' | 'report'
 type InputMode = 'upload' | 'paste' | 'live'
-type WorkspaceView = 'practice' | 'quiz' | 'review' | 'expression'
+type WorkspaceView = 'practice' | 'quiz' | 'review' | 'expression' | 'knowledge'
 type QuizPhase = 'setup' | 'running' | 'result'
 
 interface UploadedFile {
@@ -514,30 +515,26 @@ export default function App() {
     view === 'practice' && (isTranscribing || phase === 'analyzing')
 
   return (
-    <div className="min-h-screen bg-zinc-100">
-      <header className="border-b border-zinc-200 bg-white">
-        <div
-          className={`mx-auto flex flex-col items-stretch gap-3 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-4 ${
-            view === 'quiz' ? 'max-w-[1800px] px-3' : 'max-w-6xl px-4 2xl:max-w-[1600px]'
-          }`}
-        >
+    <div className="editorial-shell min-h-screen">
+      <header className="editorial-header sticky top-0 z-30">
+        <div className="mx-auto flex max-w-[1440px] flex-col items-stretch gap-3 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
           <div className="flex items-center gap-3">
-            <span className="flex size-10 items-center justify-center rounded-lg bg-emerald-600 text-white">
+            <span className="flex size-10 items-center justify-center rounded-xl bg-stone-900 text-amber-50 shadow-sm">
               <BrainCircuit className="size-5" aria-hidden="true" />
             </span>
             <div>
-              <h1 className="text-lg font-bold text-zinc-900">面试练习助手</h1>
-              <p className="text-xs text-zinc-500">录音复盘 · 逐题评分 · 知识库引用</p>
+              <h1 className="text-base font-bold tracking-tight text-stone-900">面试练习助手</h1>
+              <p className="text-xs text-stone-500">录音复盘 · 逐题评分 · 知识库引用</p>
             </div>
           </div>
           <div className="flex w-full flex-wrap items-center justify-start gap-2 whitespace-nowrap sm:w-auto sm:justify-end">
-            <div className="inline-flex h-10 items-stretch rounded-lg border border-zinc-300 bg-zinc-100 p-1 [&>button]:gap-1 [&>button]:px-2 [&>button]:text-xs [&_svg]:size-3.5 sm:[&>button]:gap-1.5 sm:[&>button]:px-3 sm:[&>button]:text-sm sm:[&_svg]:size-4">
+            <div className="editorial-nav-group inline-flex h-10 items-stretch rounded-xl p-1 [&>button]:gap-1 [&>button]:px-2 [&>button]:text-xs [&_svg]:size-3.5 sm:[&>button]:gap-1.5 sm:[&>button]:px-3 sm:[&>button]:text-sm sm:[&_svg]:size-4">
               <button
                 type="button"
-                className={`inline-flex items-center gap-1.5 rounded-md px-3 text-sm font-medium transition ${
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 text-sm font-medium transition ${
                   view === 'practice'
-                    ? 'bg-white text-zinc-900 shadow-sm'
-                    : 'text-zinc-500 hover:text-zinc-700'
+                    ? 'editorial-nav-active font-semibold'
+                    : 'text-stone-500 hover:text-stone-800'
                 }`}
                 onClick={() => setView('practice')}
               >
@@ -546,10 +543,10 @@ export default function App() {
               </button>
               <button
                 type="button"
-                className={`inline-flex items-center gap-1.5 rounded-md px-3 text-sm font-medium transition ${
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 text-sm font-medium transition ${
                   view === 'quiz'
-                    ? 'bg-white text-zinc-900 shadow-sm'
-                    : 'text-zinc-500 hover:text-zinc-700'
+                    ? 'editorial-nav-active font-semibold'
+                    : 'text-stone-500 hover:text-stone-800'
                 }`}
                 onClick={() => setView('quiz')}
               >
@@ -558,10 +555,10 @@ export default function App() {
               </button>
               <button
                 type="button"
-                className={`inline-flex items-center gap-1.5 rounded-md px-3 text-sm font-medium transition ${
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 text-sm font-medium transition ${
                   view === 'review'
-                    ? 'bg-white text-zinc-900 shadow-sm'
-                    : 'text-zinc-500 hover:text-zinc-700'
+                    ? 'editorial-nav-active font-semibold'
+                    : 'text-stone-500 hover:text-stone-800'
                 }`}
                 onClick={openReview}
               >
@@ -570,10 +567,10 @@ export default function App() {
               </button>
               <button
                 type="button"
-                className={`inline-flex items-center gap-1.5 rounded-md px-3 text-sm font-medium transition ${
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 text-sm font-medium transition ${
                   view === 'expression'
-                    ? 'bg-white text-zinc-900 shadow-sm'
-                    : 'text-zinc-500 hover:text-zinc-700'
+                    ? 'editorial-nav-active font-semibold'
+                    : 'text-stone-500 hover:text-stone-800'
                 }`}
                 onClick={() => {
                   setExpressionSeed(null)
@@ -582,6 +579,23 @@ export default function App() {
               >
                 <Mic className="size-4" aria-hidden="true" />
                 表达训练
+              </button>
+              <button
+                type="button"
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 text-sm font-medium transition ${
+                  view === 'knowledge'
+                    ? 'editorial-nav-active font-semibold'
+                    : 'text-stone-500 hover:text-stone-800'
+                }`}
+                onClick={() => setView('knowledge')}
+              >
+                <BookOpen className="size-4" aria-hidden="true" />
+                知识库
+                {documents.length > 0 && (
+                  <span className="rounded-full bg-amber-700/12 px-1.5 py-0.5 text-[11px] font-semibold leading-none text-amber-800 tabular-nums">
+                    {documents.length}
+                  </span>
+                )}
               </button>
             </div>
             {canResetPractice && (
@@ -604,16 +618,26 @@ export default function App() {
               type="button"
               className={`secondary-btn h-10 px-3 text-sm font-medium ${
                 llmConfig && !llmConfig.configured
-                  ? 'border-amber-300 text-amber-700 hover:border-amber-400 hover:bg-amber-50'
+                  ? 'border-amber-300 text-amber-800 hover:border-amber-400 hover:bg-amber-50'
                   : ''
               }`}
               onClick={() => setModelSettingsOpen(true)}
             >
-              <Settings className="size-4" aria-hidden="true" />
-              模型配置
+              <Settings className="size-4 text-stone-500" aria-hidden="true" />
+              <span>
+                {llmConfig?.configured
+                  ? llmConfig.provider === 'deepseek'
+                    ? 'DeepSeek'
+                    : llmConfig.provider === 'openai'
+                      ? 'OpenAI'
+                      : llmConfig.provider === 'ark'
+                        ? '火山引擎'
+                        : 'MiniMax'
+                  : '模型配置'}
+              </span>
               <span
                 className={`size-2 rounded-full ${
-                  llmConfig?.configured ? 'bg-emerald-500' : 'bg-amber-400'
+                  llmConfig?.configured ? 'bg-emerald-600' : 'bg-amber-500'
                 }`}
                 aria-hidden="true"
               />
@@ -622,12 +646,10 @@ export default function App() {
         </div>
       </header>
 
-      <main
-        className={`mx-auto space-y-5 py-6 ${
-          view === 'quiz' ? 'max-w-[1800px] px-3' : 'max-w-6xl px-4 2xl:max-w-[1600px]'
-        }`}
-      >
-        {view === 'practice' && <Stepper current={activeStep} />}
+      <main className="mx-auto max-w-[1440px] space-y-6 px-5 py-7">
+        {view === 'practice' && (phase !== 'input' || inputMode !== 'live') && (
+          <Stepper current={activeStep} />
+        )}
 
         {view === 'practice' && error && (
           <div className="flex items-start gap-3 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">
@@ -646,12 +668,8 @@ export default function App() {
 
         {view === 'quiz' && (
           <>
-            <div className="grid gap-5 xl:grid-cols-[260px_minmax(0,1fr)_300px]">
-            <aside className="order-3 min-w-0 xl:order-1">
-              <KnowledgeLibrary documents={documents} onDocumentsChange={setDocuments} />
-            </aside>
-
-            <div className="order-1 min-w-0 space-y-5 xl:order-2">
+            <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_300px]">
+            <div className="order-1 min-w-0 space-y-5">
               <p className="flex items-start gap-2 rounded-lg border border-zinc-200 bg-white px-3 py-2.5 text-xs leading-5 text-zinc-500">
                 <NotebookPen className="mt-0.5 size-3.5 shrink-0 text-zinc-400" aria-hidden="true" />
                 <span>
@@ -684,7 +702,7 @@ export default function App() {
               )}
             </div>
 
-            <aside className="order-2 min-w-0 space-y-5 xl:order-3">
+            <aside className="order-2 min-w-0 space-y-5">
               <MistakeBook
                 progress={progress}
                 reviewDueCount={reviewDashboard?.due_count ?? 0}
@@ -694,6 +712,12 @@ export default function App() {
             </aside>
           </div>
           </>
+        )}
+
+        {view === 'knowledge' && (
+          <div className="w-full">
+            <KnowledgeLibrary documents={documents} onDocumentsChange={setDocuments} />
+          </div>
         )}
 
         {view === 'review' && (
@@ -732,62 +756,68 @@ export default function App() {
         )}
 
         {view === 'practice' && phase === 'input' && (
-          <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_380px] 2xl:grid-cols-[280px_minmax(0,1fr)_360px]">
-            <aside className="min-w-0 lg:col-span-2 2xl:col-span-1 2xl:sticky 2xl:top-6 2xl:self-start">
-              <TargetJobCard
-                company={company}
-                targetRole={targetRole}
-                jd={jd}
-                onCompanyChange={setCompany}
-                onTargetRoleChange={setTargetRole}
-                onJdChange={setJd}
-              />
-            </aside>
-
-            <section className="tool-card min-w-0 lg:col-start-1 lg:row-start-2 2xl:col-start-2 2xl:row-start-1">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <h2 className="text-base font-semibold text-zinc-900">面试材料</h2>
-                <div className="flex flex-wrap rounded-lg border border-zinc-300 bg-zinc-100 p-1">
-                  <button
-                    type="button"
-                    className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium ${
-                      inputMode === 'live'
-                        ? 'bg-white text-zinc-900 shadow-sm'
-                        : 'text-zinc-500'
-                    }`}
-                    onClick={() => setInputMode('live')}
-                  >
-                    <MessagesSquare className="size-4" aria-hidden="true" />
-                    模拟面试
-                  </button>
-                  <button
-                    type="button"
-                    className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium ${
-                      inputMode === 'upload'
-                        ? 'bg-white text-zinc-900 shadow-sm'
-                        : 'text-zinc-500'
-                    }`}
-                    onClick={() => setInputMode('upload')}
-                  >
-                    <AudioLines className="size-4" aria-hidden="true" />
-                    录音上传
-                  </button>
-                  <button
-                    type="button"
-                    className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium ${
-                      inputMode === 'paste'
-                        ? 'bg-white text-zinc-900 shadow-sm'
-                        : 'text-zinc-500'
-                    }`}
-                    onClick={() => setInputMode('paste')}
-                  >
-                    <ClipboardPaste className="size-4" aria-hidden="true" />
-                    粘贴转写
-                  </button>
-                </div>
+          <div className="space-y-5">
+            <div className="flex flex-wrap items-end justify-between gap-4">
+              <div className="space-y-1">
+                <h2 className="text-xl font-bold tracking-tight text-stone-900">面试练习</h2>
+                <p className="text-[13px] text-stone-500">
+                  已接入错题复盘 Top 3 薄弱点，模拟面试官会在追问中优先检验薄弱环节。
+                </p>
               </div>
+              <div className="editorial-nav-group flex flex-wrap items-center gap-0.5 rounded-xl p-1">
+                <button
+                  type="button"
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-sm font-medium transition ${
+                    inputMode === 'live'
+                      ? 'editorial-nav-active font-semibold'
+                      : 'text-stone-500 hover:text-stone-800'
+                  }`}
+                  onClick={() => setInputMode('live')}
+                >
+                  <MessagesSquare className="size-4" aria-hidden="true" />
+                  模拟面试
+                </button>
+                <button
+                  type="button"
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-sm font-medium transition ${
+                    inputMode === 'upload'
+                      ? 'editorial-nav-active font-semibold'
+                      : 'text-stone-500 hover:text-stone-800'
+                  }`}
+                  onClick={() => setInputMode('upload')}
+                >
+                  <AudioLines className="size-4" aria-hidden="true" />
+                  录音上传
+                </button>
+                <button
+                  type="button"
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-sm font-medium transition ${
+                    inputMode === 'paste'
+                      ? 'editorial-nav-active font-semibold'
+                      : 'text-stone-500 hover:text-stone-800'
+                  }`}
+                  onClick={() => setInputMode('paste')}
+                >
+                  <ClipboardPaste className="size-4" aria-hidden="true" />
+                  粘贴转写
+                </button>
+              </div>
+            </div>
 
-              <div className="mt-5">
+            <div className="grid gap-5 xl:grid-cols-[270px_minmax(0,1fr)_320px]">
+              <aside className="min-w-0 xl:sticky xl:top-24 xl:self-start">
+                <TargetJobCard
+                  company={company}
+                  targetRole={targetRole}
+                  jd={jd}
+                  onCompanyChange={setCompany}
+                  onTargetRoleChange={setTargetRole}
+                  onJdChange={setJd}
+                />
+              </aside>
+
+              <section className="tool-card min-w-0">
+                <div>
                 {inputMode === 'live' ? (
                   <MockInterview
                     jd={effectiveJd}
@@ -870,7 +900,7 @@ export default function App() {
               )}
             </section>
 
-            <aside className="min-w-0 space-y-5 lg:col-start-2 lg:row-start-2 2xl:col-start-3 2xl:row-start-1">
+            <aside className="min-w-0 space-y-4">
               <ResumeManager
                 key={activeResume?.resume_id ?? 'no-resume'}
                 activeResume={activeResume}
@@ -900,7 +930,7 @@ export default function App() {
                   ) : (
                     <Play className="size-5" aria-hidden="true" />
                   )}
-                  {resumeAdviceBusy ? 'AI 正在分析简历' : '开始 AI 分析'}
+                  {resumeAdviceBusy ? 'AI 正在分析简历' : '生成简历优化建议'}
                 </button>
                 <p className="text-center text-[11px] leading-4 text-zinc-500">
                   基于简历和投递目标生成优化建议；修改目标后再次点击即可更新。
@@ -922,6 +952,7 @@ export default function App() {
                 </p>
               )}
             </aside>
+          </div>
           </div>
         )}
 
@@ -955,10 +986,10 @@ export default function App() {
         </div>
       )}
 
-      <footer className="border-t border-zinc-200 bg-white py-4">
-        <p className="mx-auto flex max-w-6xl items-center justify-center gap-2 px-4 text-center text-xs text-zinc-500 2xl:max-w-[1600px]">
-          <FileText className="size-4 shrink-0" aria-hidden="true" />
-          录音、转写和知识库保存在本地 backend/data；转写和分析调用你配置的 API。
+      <footer className="editorial-footer py-5">
+        <p className="mx-auto flex max-w-6xl items-center justify-center gap-2 px-4 text-center text-xs text-stone-500 2xl:max-w-[1600px]">
+          <FileText className="size-4 shrink-0 text-stone-400" aria-hidden="true" />
+          录音、转写和知识库保存在本地 backend/data；默认本地 Whisper 转写，分析调用你配置的 API。
         </p>
       </footer>
     </div>

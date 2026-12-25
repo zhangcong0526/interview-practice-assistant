@@ -2,7 +2,9 @@ import asyncio
 import json
 import re
 import logging
+import threading
 import time
+from datetime import datetime, timezone
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
@@ -60,6 +62,158 @@ DIALOGUE_TIMEOUT_SECONDS = 60.0
 # 仅对连接异常 / 5xx 做有限退避重试。
 _COMPLETION_MAX_ATTEMPTS = 3
 _COMPLETION_RETRY_BACKOFF = 0.5
+_DEFAULT_FALLBACK_ORDER = ("deepseek", "openai", "ark", "minimax")
+_stats_lock = threading.Lock()
+_llm_stats: dict[str, dict] = {}
+
+
+def _stat_bucket(provider: str, model: str) -> dict:
+    key = f"{provider}:{model}"
+    bucket = _llm_stats.get(key)
+    if bucket is None:
+        bucket = {
+            "provider": provider,
+            "model": model,
+            "calls": 0,
+            "successes": 0,
+            "failures": 0,
+            "fallbacks_triggered": 0,
+            "fallback_hits": 0,
+            "total_latency_ms": 0.0,
+            "last_latency_ms": None,
+            "last_error": "",
+            "last_called_at": "",
+        }
+        _llm_stats[key] = bucket
+    return bucket
+
+
+def _record_stat(
+    provider: str,
+    model: str,
+    *,
+    ok: bool,
+    latency_ms: float,
+    error: str = "",
+    fallback_triggered: bool = False,
+    fallback_hit: bool = False,
+) -> None:
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    with _stats_lock:
+        b = _stat_bucket(provider, model)
+        b["calls"] += 1
+        if ok:
+            b["successes"] += 1
+        else:
+            b["failures"] += 1
+            b["last_error"] = (error or "")[:160]
+        if fallback_triggered:
+            b["fallbacks_triggered"] += 1
+        if fallback_hit:
+            b["fallback_hits"] += 1
+        b["total_latency_ms"] += max(0.0, latency_ms)
+        b["last_latency_ms"] = round(max(0.0, latency_ms), 1)
+        b["last_called_at"] = now
+
+
+def get_llm_stats() -> dict:
+    """返回各厂商/模型的内存调用统计与当前自动降级候选顺序。"""
+    primary = settings.llm_provider
+    fallbacks = _fallback_candidates(primary)
+    with _stats_lock:
+        providers = {}
+        for key, b in _llm_stats.items():
+            calls = b["calls"]
+            providers[key] = {
+                "provider": b["provider"],
+                "model": b["model"],
+                "calls": calls,
+                "successes": b["successes"],
+                "failures": b["failures"],
+                "fallbacks_triggered": b["fallbacks_triggered"],
+                "fallback_hits": b["fallback_hits"],
+                "avg_latency_ms": round(b["total_latency_ms"] / calls, 1) if calls else None,
+                "last_latency_ms": b["last_latency_ms"],
+                "last_error": b["last_error"],
+                "last_called_at": b["last_called_at"],
+            }
+    return {
+        "active_provider": primary,
+        "fallback_enabled": bool(getattr(settings, "llm_fallback_enabled", True)),
+        "fallback_order": fallbacks,
+        "providers": providers,
+    }
+
+
+def reset_llm_stats() -> None:
+    """清空内存调用统计（供测试或重置使用）。"""
+    with _stats_lock:
+        _llm_stats.clear()
+
+
+def _provider_is_configured(provider: str) -> bool:
+    try:
+        _provider_config(provider)
+        return True
+    except LlmError:
+        return False
+
+
+def _fallback_candidates(primary: str) -> list[str]:
+    if not getattr(settings, "llm_fallback_enabled", True):
+        return []
+    raw = str(getattr(settings, "llm_fallback_providers", "") or "").strip()
+    if raw:
+        ordered = [p.strip().lower() for p in raw.split(",") if p.strip()]
+    else:
+        ordered = list(_DEFAULT_FALLBACK_ORDER)
+    seen: set[str] = {primary}
+    result: list[str] = []
+    for cand in ordered:
+        if cand in seen or cand not in _DEFAULT_FALLBACK_ORDER:
+            continue
+        seen.add(cand)
+        if _provider_is_configured(cand):
+            result.append(cand)
+    return result
+
+
+def _should_fallback(exc: BaseException) -> bool:
+    """仅对上游不可用 / 鉴权 / 余额 / 限流 / 空回复等厂商级故障触发跨厂商降级。"""
+    if isinstance(exc, LlmLengthError):
+        return False
+    if isinstance(exc, LlmEmptyResponseError):
+        return True
+    cause = exc.__cause__
+    if cause is not None and _is_transient_upstream_error(cause):
+        return True
+    if cause is not None and isinstance(cause, APIStatusError):
+        status = getattr(cause, "status_code", None)
+        if status in (401, 402, 403, 408, 429) or (isinstance(status, int) and status >= 500):
+            return True
+    text = str(exc) or ""
+    lowered = text.lower()
+    if text.startswith("LLM_UPSTREAM:"):
+        return True
+    return any(
+        token in lowered
+        for token in (
+            "timeout",
+            "timed out",
+            "connection error",
+            "insufficient balance",
+            "overdue balance",
+            "rate limit",
+            "401",
+            "402",
+            "403",
+            "429",
+            "500",
+            "502",
+            "503",
+            "504",
+        )
+    )
 
 
 def _is_transient_upstream_error(exc: BaseException) -> bool:
@@ -217,7 +371,7 @@ async def _acompletion(
     raise last_exc
 
 
-def chat_json(
+def _chat_json_single(
     system: str,
     user: str,
     max_tokens: int = 8000,
@@ -227,9 +381,11 @@ def chat_json(
     timeout: float | None = None,
     max_attempts: int = _COMPLETION_MAX_ATTEMPTS,
     retry_timeout: bool = True,
+    is_fallback: bool = False,
 ) -> dict:
     api_key, base_url, resolved_model = _provider_config(provider)
     provider_name = provider or settings.llm_provider
+    active_model = model or resolved_model
     if timeout is None:
         if provider_name == "minimax":
             try:
@@ -245,11 +401,12 @@ def chat_json(
         max_retries=0,
     )
     llm_logger.info(
-        "call start provider=%s model=%s max_tokens=%d timeout=%.1f",
+        "call start provider=%s model=%s max_tokens=%d timeout=%.1f fallback=%s",
         provider_name,
-        model or resolved_model,
+        active_model,
         max_tokens,
         timeout,
+        is_fallback,
     )
     start_ts = time.perf_counter()
     messages = [
@@ -261,7 +418,7 @@ def chat_json(
         try:
             resp_iter = _completion(
                 client,
-                model=model or resolved_model,
+                model=active_model,
                 messages=messages,
                 temperature=0.3 if attempt == 0 else 0.2,
                 max_tokens=max_tokens,
@@ -270,7 +427,17 @@ def chat_json(
                 retry_timeout=retry_timeout,
             )
         except Exception as exc:
-            raise LlmError(_classify_upstream_error(exc) or f"调用 LLM 失败: {exc}") from exc
+            msg = _classify_upstream_error(exc) or f"调用 LLM 失败: {exc}"
+            elapsed_ms = (time.perf_counter() - start_ts) * 1000
+            _record_stat(
+                provider_name,
+                active_model,
+                ok=False,
+                latency_ms=elapsed_ms,
+                error=msg,
+                fallback_triggered=(not is_fallback and _should_fallback(exc)),
+            )
+            raise LlmError(msg) from exc
         choice_iter = resp_iter.choices[0]
         content_iter = choice_iter.message.content or ""
         elapsed = time.perf_counter() - start_ts
@@ -278,21 +445,38 @@ def chat_json(
             "call attempt=%d provider=%s model=%s elapsed=%.2f finish=%s content_len=%d",
             attempt,
             provider_name,
-            model or resolved_model,
+            active_model,
             elapsed,
             choice_iter.finish_reason,
             len(content_iter),
         )
         if choice_iter.finish_reason == "length":
             if not content_iter.strip():
-                raise LlmEmptyResponseError(
+                err_msg = (
                     "模型返回了空内容且 finish_reason=length，上游可能出现异常（限流、账号异常等）。请稍后重试或切换其它模型。"
                 )
-            raise LlmLengthError(
-                "模型输出达到长度上限被截断，返回的 JSON 不完整。系统将自动减少单批题量重试，不需手动缩少输入。"
-            )
+                _record_stat(
+                    provider_name,
+                    active_model,
+                    ok=False,
+                    latency_ms=elapsed * 1000,
+                    error=err_msg,
+                    fallback_triggered=(not is_fallback),
+                )
+                raise LlmEmptyResponseError(err_msg)
+            err_msg = "模型输出达到长度上限被截断，返回的 JSON 不完整。系统将自动减少单批题量重试，不需手动缩少输入。"
+            _record_stat(provider_name, active_model, ok=False, latency_ms=elapsed * 1000, error=err_msg)
+            raise LlmLengthError(err_msg)
         try:
-            return _parse_json(content_iter)
+            parsed = _parse_json(content_iter)
+            _record_stat(
+                provider_name,
+                active_model,
+                ok=True,
+                latency_ms=elapsed * 1000,
+                fallback_hit=is_fallback,
+            )
+            return parsed
         except LlmError as exc:
             last_error = exc
             # 把失败输出也交给模型，再追加一条只输出严格 JSON 的指令。
@@ -304,18 +488,26 @@ def chat_json(
                         "上面输出无法解析为 JSON，请只输出严格合法的 JSON，"
                         "不要包含<think>、解释、注释或前后缀文字。"
                     ),
-                }
+                },
             ]
+    err_msg = str(last_error) if last_error else "LLM 返回内容无法解析为 JSON。"
+    _record_stat(
+        provider_name,
+        active_model,
+        ok=False,
+        latency_ms=(time.perf_counter() - start_ts) * 1000,
+        error=err_msg,
+    )
     llm_logger.warning(
         "call failed provider=%s model=%s last_error=%s",
         provider_name,
-        model or resolved_model,
-        str(last_error)[:200] if last_error else "",
+        active_model,
+        err_msg[:200],
     )
-    raise LlmError(str(last_error) if last_error else "LLM 返回内容无法解析为 JSON。")
+    raise LlmError(err_msg)
 
 
-async def chat_json_async(
+def chat_json(
     system: str,
     user: str,
     max_tokens: int = 8000,
@@ -323,10 +515,73 @@ async def chat_json_async(
     provider: str | None = None,
     model: str | None = None,
     timeout: float | None = None,
+    max_attempts: int = _COMPLETION_MAX_ATTEMPTS,
+    retry_timeout: bool = True,
+) -> dict:
+    # 显式指定 provider 或 model 时尊重调用方约定，不做跨厂商降级。
+    if provider is not None or model is not None:
+        return _chat_json_single(
+            system,
+            user,
+            max_tokens=max_tokens,
+            provider=provider,
+            model=model,
+            timeout=timeout,
+            max_attempts=max_attempts,
+            retry_timeout=retry_timeout,
+        )
+    primary = settings.llm_provider
+    try:
+        return _chat_json_single(
+            system,
+            user,
+            max_tokens=max_tokens,
+            provider=primary,
+            timeout=timeout,
+            max_attempts=max_attempts,
+            retry_timeout=retry_timeout,
+        )
+    except LlmError as primary_exc:
+        if not _should_fallback(primary_exc):
+            raise
+        fallbacks = _fallback_candidates(primary)
+        if not fallbacks:
+            raise
+        last_exc: Exception = primary_exc
+        for cand in fallbacks:
+            llm_logger.warning("fallback from=%s to=%s reason=%s", primary, cand, str(primary_exc)[:160])
+            try:
+                return _chat_json_single(
+                    system,
+                    user,
+                    max_tokens=max_tokens,
+                    provider=cand,
+                    timeout=timeout,
+                    max_attempts=1,
+                    retry_timeout=False,
+                    is_fallback=True,
+                )
+            except LlmError as fb_exc:
+                last_exc = fb_exc
+                if not _should_fallback(fb_exc):
+                    raise
+        raise primary_exc from last_exc
+
+
+async def _chat_json_async_single(
+    system: str,
+    user: str,
+    max_tokens: int = 8000,
+    *,
+    provider: str | None = None,
+    model: str | None = None,
+    timeout: float | None = None,
+    is_fallback: bool = False,
 ) -> dict:
     """异步版 JSON 调用，支持随请求取消并立即中断上游 HTTP 请求。"""
     api_key, base_url, resolved_model = _provider_config(provider)
     provider_name = provider or settings.llm_provider
+    active_model = model or resolved_model
     if timeout is None:
         if provider_name == "minimax":
             try:
@@ -336,11 +591,12 @@ async def chat_json_async(
         else:
             timeout = CHAT_TIMEOUT_SECONDS
     llm_logger.info(
-        "async call start provider=%s model=%s max_tokens=%d timeout=%.1f",
+        "async call start provider=%s model=%s max_tokens=%d timeout=%.1f fallback=%s",
         provider_name,
-        model or resolved_model,
+        active_model,
         max_tokens,
         timeout,
+        is_fallback,
     )
     start_ts = time.perf_counter()
     messages = [
@@ -358,14 +614,24 @@ async def chat_json_async(
             try:
                 resp_iter = await _acompletion(
                     client,
-                    model=model or resolved_model,
+                    model=active_model,
                     messages=messages,
                     temperature=0.3 if attempt == 0 else 0.2,
                     max_tokens=max_tokens,
                     json_mode=True,
                 )
             except Exception as exc:
-                raise LlmError(_classify_upstream_error(exc) or f"调用 LLM 失败: {exc}") from exc
+                msg = _classify_upstream_error(exc) or f"调用 LLM 失败: {exc}"
+                elapsed_ms = (time.perf_counter() - start_ts) * 1000
+                _record_stat(
+                    provider_name,
+                    active_model,
+                    ok=False,
+                    latency_ms=elapsed_ms,
+                    error=msg,
+                    fallback_triggered=(not is_fallback and _should_fallback(exc)),
+                )
+                raise LlmError(msg) from exc
             choice_iter = resp_iter.choices[0]
             content_iter = choice_iter.message.content or ""
             elapsed = time.perf_counter() - start_ts
@@ -373,21 +639,31 @@ async def chat_json_async(
                 "async call attempt=%d provider=%s model=%s elapsed=%.2f finish=%s content_len=%d",
                 attempt,
                 provider_name,
-                model or resolved_model,
+                active_model,
                 elapsed,
                 choice_iter.finish_reason,
                 len(content_iter),
             )
             if choice_iter.finish_reason == "length":
                 if not content_iter.strip():
-                    raise LlmEmptyResponseError(
+                    err_msg = (
                         "模型返回了空内容且 finish_reason=length，上游可能出现异常（限流、账号异常等）。请稍后重试或切换其它模型。"
                     )
-                raise LlmLengthError(
-                    "模型输出达到长度上限被截断，返回的 JSON 不完整。系统将自动减少单批题量重试，不需手动缩少输入。"
-                )
+                    _record_stat(provider_name, active_model, ok=False, latency_ms=elapsed * 1000, error=err_msg)
+                    raise LlmEmptyResponseError(err_msg)
+                err_msg = "模型输出达到长度上限被截断，返回的 JSON 不完整。系统将自动减少单批题量重试，不需手动缩少输入。"
+                _record_stat(provider_name, active_model, ok=False, latency_ms=elapsed * 1000, error=err_msg)
+                raise LlmLengthError(err_msg)
             try:
-                return _parse_json(content_iter)
+                parsed = _parse_json(content_iter)
+                _record_stat(
+                    provider_name,
+                    active_model,
+                    ok=True,
+                    latency_ms=elapsed * 1000,
+                    fallback_hit=is_fallback,
+                )
+                return parsed
             except LlmError as exc:
                 last_error = exc
                 messages = messages + [
@@ -400,29 +676,94 @@ async def chat_json_async(
                         ),
                     },
                 ]
+    err_msg = str(last_error) if last_error else "LLM 返回内容无法解析为 JSON。"
+    _record_stat(
+        provider_name,
+        active_model,
+        ok=False,
+        latency_ms=(time.perf_counter() - start_ts) * 1000,
+        error=err_msg,
+    )
     llm_logger.warning(
         "async call failed provider=%s model=%s last_error=%s",
         provider_name,
-        model or resolved_model,
-        str(last_error)[:200] if last_error else "",
+        active_model,
+        err_msg[:200],
     )
-    raise LlmError(str(last_error) if last_error else "LLM 返回内容无法解析为 JSON。")
+    raise LlmError(err_msg)
 
 
-def chat_json_messages(
+async def chat_json_async(
+    system: str,
+    user: str,
+    max_tokens: int = 8000,
+    *,
+    provider: str | None = None,
+    model: str | None = None,
+    timeout: float | None = None,
+) -> dict:
+    if provider is not None or model is not None:
+        return await _chat_json_async_single(
+            system,
+            user,
+            max_tokens=max_tokens,
+            provider=provider,
+            model=model,
+            timeout=timeout,
+        )
+    primary = settings.llm_provider
+    try:
+        return await _chat_json_async_single(
+            system,
+            user,
+            max_tokens=max_tokens,
+            provider=primary,
+            timeout=timeout,
+        )
+    except LlmError as primary_exc:
+        if not _should_fallback(primary_exc):
+            raise
+        fallbacks = _fallback_candidates(primary)
+        if not fallbacks:
+            raise
+        last_exc: Exception = primary_exc
+        for cand in fallbacks:
+            llm_logger.warning("async fallback from=%s to=%s reason=%s", primary, cand, str(primary_exc)[:160])
+            try:
+                return await _chat_json_async_single(
+                    system,
+                    user,
+                    max_tokens=max_tokens,
+                    provider=cand,
+                    timeout=timeout,
+                    is_fallback=True,
+                )
+            except LlmError as fb_exc:
+                last_exc = fb_exc
+                if not _should_fallback(fb_exc):
+                    raise
+        raise primary_exc from last_exc
+
+
+def _chat_json_messages_single(
     messages: list[dict],
     temperature: float = 0.6,
     max_tokens: int = 2000,
     retries: int = 2,
+    *,
+    provider: str | None = None,
+    is_fallback: bool = False,
 ) -> dict:
     """多轮对话版本，用于模拟面试官逐轮提问。"""
-    api_key, base_url, model = _provider_config()
+    provider_name = provider or settings.llm_provider
+    api_key, base_url, model = _provider_config(provider_name)
     client = OpenAI(
         api_key=api_key,
         base_url=base_url,
         timeout=DIALOGUE_TIMEOUT_SECONDS,
         max_retries=0,
     )
+    start_ts = time.perf_counter()
     last_error: Exception | None = None
     for attempt in range(retries + 1):
         try:
@@ -433,34 +774,102 @@ def chat_json_messages(
                 temperature=temperature,
                 max_tokens=max_tokens,
                 json_mode=True,
+                max_attempts=1 if is_fallback else _COMPLETION_MAX_ATTEMPTS,
+                retry_timeout=not is_fallback,
             )
         except Exception as exc:
-            raise LlmError(_classify_upstream_error(exc) or f"调用 LLM 失败: {exc}") from exc
+            msg = _classify_upstream_error(exc) or f"调用 LLM 失败: {exc}"
+            _record_stat(
+                provider_name,
+                model,
+                ok=False,
+                latency_ms=(time.perf_counter() - start_ts) * 1000,
+                error=msg,
+                fallback_triggered=(not is_fallback and _should_fallback(exc)),
+            )
+            raise LlmError(msg) from exc
         choice = resp.choices[0]
         content = choice.message.content or ""
         if choice.finish_reason == "length":
-            # 截断的 JSON 无论重试几次都解析不了，直接报出真实原因。
             if not content.strip():
-                raise LlmEmptyResponseError(
+                err_msg = (
                     "模型返回了空内容且 finish_reason=length，上游可能出现异常（限流、账号异常等）。请稍后重试或切换其它模型。"
                 )
-            raise LlmLengthError(
-                "模型输出达到长度上限被截断，返回的 JSON 不完整。系统将自动减少单批题量重试，不需手动缩少输入。"
-            )
+                _record_stat(
+                    provider_name,
+                    model,
+                    ok=False,
+                    latency_ms=(time.perf_counter() - start_ts) * 1000,
+                    error=err_msg,
+                    fallback_triggered=(not is_fallback),
+                )
+                raise LlmEmptyResponseError(err_msg)
+            err_msg = "模型输出达到长度上限被截断，返回的 JSON 不完整。系统将自动减少单批题量重试，不需手动缩少输入。"
+            _record_stat(provider_name, model, ok=False, latency_ms=(time.perf_counter() - start_ts) * 1000, error=err_msg)
+            raise LlmLengthError(err_msg)
         if not content.strip():
-            # 空白回复通常意味着对话结构异常（例如连续同角色消息）。
             last_error = LlmError("LLM 返回了空内容，请检查对话消息结构。")
             if attempt == retries:
                 break
             continue
         try:
-            return _parse_json(content)
+            parsed = _parse_json(content)
+            _record_stat(
+                provider_name,
+                model,
+                ok=True,
+                latency_ms=(time.perf_counter() - start_ts) * 1000,
+                fallback_hit=is_fallback,
+            )
+            return parsed
         except LlmError as exc:
-            # 模型偶发返回非严格 JSON，重试一次通常即可恢复。
             last_error = exc
             if attempt == retries:
                 break
-    raise LlmError(str(last_error) if last_error else "LLM 返回内容无法解析为 JSON。")
+    err_msg = str(last_error) if last_error else "LLM 返回内容无法解析为 JSON。"
+    _record_stat(provider_name, model, ok=False, latency_ms=(time.perf_counter() - start_ts) * 1000, error=err_msg)
+    raise LlmError(err_msg)
+
+
+def chat_json_messages(
+    messages: list[dict],
+    temperature: float = 0.6,
+    max_tokens: int = 2000,
+    retries: int = 2,
+) -> dict:
+    """多轮对话版本，主厂商故障时自动降级到备用厂商。"""
+    primary = settings.llm_provider
+    try:
+        return _chat_json_messages_single(
+            messages,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            retries=retries,
+            provider=primary,
+        )
+    except LlmError as primary_exc:
+        if not _should_fallback(primary_exc):
+            raise
+        fallbacks = _fallback_candidates(primary)
+        if not fallbacks:
+            raise
+        last_exc: Exception = primary_exc
+        for cand in fallbacks:
+            llm_logger.warning("dialogue fallback from=%s to=%s reason=%s", primary, cand, str(primary_exc)[:160])
+            try:
+                return _chat_json_messages_single(
+                    messages,
+                    temperature=temperature,
+                    max_tokens=max_tokens,
+                    retries=0,
+                    provider=cand,
+                    is_fallback=True,
+                )
+            except LlmError as fb_exc:
+                last_exc = fb_exc
+                if not _should_fallback(fb_exc):
+                    raise
+        raise primary_exc from last_exc
 
 
 def _parse_json(content: str) -> dict:

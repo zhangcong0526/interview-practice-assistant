@@ -6,6 +6,10 @@ from pydantic_settings import BaseSettings
 class Settings(BaseSettings):
     # LLM 提供方：deepseek | ark | minimax | openai
     llm_provider: str = "deepseek"
+    # 主厂商遇到超时/5xx/401/402/403/429 时，自动降级到其他已配置的备用厂商。
+    llm_fallback_enabled: bool = True
+    # 可选：显式指定降级顺序（逗号分隔，如 "deepseek,openai"）；留空则按默认顺序自动挑选已配置 Key 的厂商。
+    llm_fallback_providers: str = ""
     deepseek_api_key: str = ""
     deepseek_base_url: str = "https://api.deepseek.com"
     deepseek_model: str = "deepseek-chat"

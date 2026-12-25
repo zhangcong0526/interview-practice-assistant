@@ -8,6 +8,7 @@ from ..config import settings
 from ..schemas import InterviewAnswerRequest, InterviewTurnRequest, TopQuestionsRequest
 from ..services import llm as llm_service
 from ..services import resume as resume_service
+from ..services import review as review_service
 from ..services import question_bank as question_bank_service
 
 router = APIRouter(prefix="/api/interview", tags=["interview"])
@@ -24,12 +25,7 @@ def _top_questions_channel() -> tuple[str | None, str | None]:
         return configured_provider, configured_model or None
     if configured_model:
         return None, configured_model
-    # 题目提纲需要逐道生成带参考答案的长文本。DeepSeek 的 flash 模型
-    # 明显快于当前 ARK 默认模型，已配置 Key 时优先走这个通道。
-    if settings.deepseek_api_key:
-        return "deepseek", settings.deepseek_model or "deepseek-flash"
-    if settings.llm_provider == "ark":
-        return "ark", settings.ark_model or None
+    # 默认走全局主通道，交给 llm.py 统一做 P0 跨厂商自动降级。
     return None, None
 
 
@@ -106,6 +102,13 @@ async def interview_turn(req: InterviewTurnRequest):
     # 实测 DeepSeek 在 json_object 模式下，若历史包含多轮 assistant 消息会返回空白内容。
     # 因此把对话历史折叠成一段文本，始终只发送 system + 单条 user 消息。
     parts = [context]
+    if history and remaining > 0:
+        try:
+            weak_brief = review_service.build_weak_topics_brief(limit=3)
+        except Exception:
+            weak_brief = ""
+        if weak_brief:
+            parts.append(weak_brief)
     if planned_questions:
         parts.append(
             "【本场面试题目提纲（按顺序提问，已回答的不要重复）】\n"

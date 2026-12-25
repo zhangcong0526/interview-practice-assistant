@@ -1,36 +1,140 @@
 @import "tailwindcss";
 
+:root {
+  --ed-bg: #f8f6f2;
+  --ed-glow: radial-gradient(ellipse 80% 45% at 50% -10%, rgba(180, 83, 9, 0.085), transparent 70%);
+  --ed-nav: rgba(252, 250, 247, 0.86);
+  --ed-card: #fffdf9;
+  --ed-subtle: #f2eee6;
+  --ed-border: rgba(68, 56, 40, 0.11);
+  --ed-border-strong: rgba(68, 56, 40, 0.19);
+  --ed-text: #1c1917;
+  --ed-muted: #78716c;
+  --ed-primary: #292524;
+  --ed-primary-hover: #1c1917;
+  --ed-accent: #b45309;
+  --ed-accent-soft: rgba(180, 83, 9, 0.10);
+  --ed-shadow-sm: 0 1px 2px rgba(28, 25, 23, 0.04), 0 8px 24px -14px rgba(68, 56, 40, 0.12);
+  --ed-shadow-hover: 0 2px 6px rgba(28, 25, 23, 0.05), 0 14px 30px -16px rgba(68, 56, 40, 0.18);
+}
+
 @layer components {
   .primary-btn {
-    @apply inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:bg-zinc-300 disabled:text-zinc-500;
+    background-color: var(--ed-primary);
+    box-shadow: 0 1px 2px rgba(28, 25, 23, 0.12);
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold text-stone-50 transition duration-150 hover:bg-stone-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-700/40 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:bg-stone-300 disabled:text-stone-500 disabled:shadow-none;
   }
 
   .secondary-btn {
-    @apply inline-flex items-center justify-center gap-2 rounded-lg border border-zinc-300 bg-white px-4 py-2.5 text-sm font-semibold text-zinc-700 transition hover:border-zinc-400 hover:bg-zinc-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:bg-zinc-100 disabled:text-zinc-400;
+    background-color: var(--ed-card);
+    border-color: var(--ed-border-strong);
+    color: var(--ed-text);
+    @apply inline-flex items-center justify-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-medium transition duration-150 hover:border-stone-400 hover:bg-stone-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-700/35 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:bg-stone-100 disabled:text-stone-400;
   }
 
   .tool-card {
-    @apply rounded-lg border border-zinc-200 bg-white p-5 shadow-sm;
+    background-color: var(--ed-card);
+    border-color: var(--ed-border);
+    box-shadow: var(--ed-shadow-sm);
+    @apply rounded-2xl border p-5 transition duration-200;
+  }
+
+  .tool-card:hover {
+    box-shadow: var(--ed-shadow-hover);
   }
 
   .field-label {
-    @apply mb-2 block text-sm font-semibold text-zinc-800;
+    color: var(--ed-text);
+    @apply mb-2 block text-sm font-semibold tracking-tight;
   }
 
   .text-input {
-    @apply w-full rounded-lg border border-zinc-300 bg-white px-3 py-2.5 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-100;
+    background-color: #fffdfa;
+    border-color: var(--ed-border-strong);
+    color: var(--ed-text);
+    @apply w-full rounded-xl border px-3.5 py-2.5 text-sm placeholder:text-stone-400 transition duration-150 focus:border-amber-700/60 focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-700/15;
   }
+}
+
+.editorial-shell {
+  background-color: var(--ed-bg);
+  background-image: var(--ed-glow);
+  background-attachment: fixed;
+  color: var(--ed-text);
+}
+
+.editorial-header {
+  background-color: var(--ed-nav);
+  border-bottom: 1px solid var(--ed-border);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.editorial-nav-group {
+  background-color: var(--ed-subtle);
+  border: 1px solid var(--ed-border);
+}
+
+.editorial-nav-active {
+  background-color: var(--ed-card);
+  color: var(--ed-text);
+  box-shadow: 0 1px 3px rgba(28, 25, 23, 0.08);
+}
+
+.editorial-footer {
+  background-color: rgba(252, 250, 247, 0.72);
+  border-top: 1px solid var(--ed-border);
 }
 
 body {
   margin: 0;
-  background-color: #f4f4f5;
-  color: #18181b;
+  background-color: var(--ed-bg);
+  color: var(--ed-text);
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  -webkit-font-smoothing: antialiased;
   font-family:
-    Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Microsoft YaHei",
-    sans-serif;
+    "Noto Sans SC", "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei UI",
+    "Microsoft YaHei", ui-sans-serif, system-ui, -apple-system, sans-serif;
 }
 
 textarea {
   resize: vertical;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 暖调书卷全站协调层：在不改动大组件业务逻辑的前提下统一所有子页面质感 */
+.editorial-shell button.bg-emerald-600,
+.editorial-shell a.bg-emerald-600 {
+  background-color: var(--ed-primary);
+}
+.editorial-shell button.hover\:bg-emerald-700:hover,
+.editorial-shell a.hover\:bg-emerald-700:hover {
+  background-color: var(--ed-primary-hover);
+}
+.editorial-shell button.bg-sky-600 {
+  background-color: var(--ed-accent);
+}
+.editorial-shell button.hover\:bg-sky-700:hover {
+  background-color: #92400e;
+}
+.editorial-shell .bg-zinc-50 {
+  background-color: #faf7f2;
+}
+.editorial-shell .bg-zinc-100 {
+  background-color: var(--ed-subtle);
+}
+.editorial-shell .border-zinc-200 {
+  border-color: var(--ed-border);
+}
+.editorial-shell .border-zinc-300 {
+  border-color: var(--ed-border-strong);
+}
+.editorial-shell .text-zinc-900 {
+  color: var(--ed-text);
+}
+.editorial-shell .text-zinc-500 {
+  color: var(--ed-muted);
 }

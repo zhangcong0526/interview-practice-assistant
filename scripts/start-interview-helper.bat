@@ -60,46 +60,53 @@ if exist "%FRONTEND_STAMP%" (
     )
 )
 
-set "PYTHON_CMD="
-python --version >nul 2>&1
-if not errorlevel 1 (
-    set "PYTHON_CMD=python"
-) else (
-    py -3 --version >nul 2>&1
+set "NEED_ENV_CHECK="
+if not exist "%VENV_PY%" set "NEED_ENV_CHECK=1"
+if not "%REQUIREMENTS_HASH%"=="%DEPS_STAMP_CONTENT%" set "NEED_ENV_CHECK=1"
+if not "%PACKAGE_LOCK_HASH%"=="%FRONTEND_STAMP_CONTENT%" set "NEED_ENV_CHECK=1"
+
+if defined NEED_ENV_CHECK (
+    set "PYTHON_CMD="
+    python --version >nul 2>&1
     if not errorlevel 1 (
-        set "PYTHON_CMD=py"
-        set "PYTHON_EXTRA_ARGS=-3"
+        set "PYTHON_CMD=python"
+    ) else (
+        py -3 --version >nul 2>&1
+        if not errorlevel 1 (
+            set "PYTHON_CMD=py"
+            set "PYTHON_EXTRA_ARGS=-3"
+        )
     )
-)
 
-if not defined PYTHON_CMD (
-    echo [ERROR] Python not found.
-    echo        Install Python and select "Add python.exe to PATH".
-    goto :fail
-)
-%PYTHON_CMD% %PYTHON_EXTRA_ARGS% -c "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)" >nul 2>&1
-if errorlevel 1 (
-    echo [ERROR] Python 3.11 or newer is required.
-    goto :fail
-)
+    if not defined PYTHON_CMD (
+        echo [ERROR] Python not found.
+        echo        Install Python and select "Add python.exe to PATH".
+        goto :fail
+    )
+    !PYTHON_CMD! !PYTHON_EXTRA_ARGS! -c "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)" >nul 2>&1
+    if errorlevel 1 (
+        echo [ERROR] Python 3.11 or newer is required.
+        goto :fail
+    )
 
-node --version >nul 2>&1
-if errorlevel 1 (
-    echo [ERROR] Node.js not found. Install Node.js 20 or newer.
-    goto :fail
-)
+    node --version >nul 2>&1
+    if errorlevel 1 (
+        echo [ERROR] Node.js not found. Install Node.js 20 or newer.
+        goto :fail
+    )
 
-call npm --version >nul 2>&1
-if errorlevel 1 (
-    echo [ERROR] npm not found. Reinstall Node.js 20 or newer.
-    goto :fail
-)
-set "NODE_MAJOR=0"
-for /f "tokens=1 delims=." %%V in ('node --version') do set "NODE_MAJOR=%%V"
-set "NODE_MAJOR=!NODE_MAJOR:v=!"
-if !NODE_MAJOR! LSS 20 (
-    echo [ERROR] Node.js 20 or newer is required.
-    goto :fail
+    call npm --version >nul 2>&1
+    if errorlevel 1 (
+        echo [ERROR] npm not found. Reinstall Node.js 20 or newer.
+        goto :fail
+    )
+    set "NODE_MAJOR=0"
+    for /f "tokens=1 delims=." %%V in ('node --version') do set "NODE_MAJOR=%%V"
+    set "NODE_MAJOR=!NODE_MAJOR:v=!"
+    if !NODE_MAJOR! LSS 20 (
+        echo [ERROR] Node.js 20 or newer is required.
+        goto :fail
+    )
 )
 
 echo [1/5] Checking backend environment...
@@ -216,70 +223,31 @@ if not "%PACKAGE_LOCK_HASH%"=="%FRONTEND_STAMP_CONTENT%" (
     echo [%time:~0,8%]       Frontend dependencies are ready.
 )
 
-powershell -NoProfile -ExecutionPolicy Bypass -File "%PROJECT_DIR%\scripts\ensure-frontend-port.ps1"
-if errorlevel 1 (
-    echo [ERROR] Frontend port %FRONTEND_PORT% is unavailable.
-    echo         Windows may have reserved it. Approve the repair prompt or run:
-    echo         powershell -ExecutionPolicy Bypass -File "%PROJECT_DIR%\scripts\ensure-frontend-port.ps1"
-    goto :fail
-)
-
-echo [%time:~0,8%] [4/5] Cleaning stale services and starting backend...
+echo [%time:~0,8%] [4/5] Cleaning stale services and starting backend + frontend in parallel...
+set "KILLED_ANY="
 for %%P in (%BACKEND_PORT% %FRONTEND_PORT%) do (
     for /f "tokens=5" %%A in ('netstat -ano ^| findstr /R /C:"LISTENING" ^| findstr /R /C:":%%P "') do (
         echo       Stopping process PID=%%A on port %%P
-        taskkill /F /PID %%A >nul 2>&1
+        taskkill /F /T /PID %%A >nul 2>&1
+        set "KILLED_ANY=1"
     )
 )
-ping -n 3 127.0.0.1 >nul
+if defined KILLED_ANY ping -n 2 127.0.0.1 >nul
 
-rem Keep the backend console visible: its access log shows every API request.
+rem Start backend and frontend in parallel so startup does not wait sequentially.
 start "Interview Assistant Backend" /D "%BACKEND_DIR%" "%VENV_PY%" -m uvicorn app.main:app --host 127.0.0.1 --port %BACKEND_PORT%
-
-echo       Waiting for backend...
-set "BACKEND_OK="
-for /l %%i in (1,1,45) do (
-    if not defined BACKEND_OK (
-        ping -n 2 127.0.0.1 >nul
-        netstat -ano | findstr /R /C:":%BACKEND_PORT% " | findstr /R /C:"LISTENING" >nul 2>&1
-        if !errorlevel! equ 0 set "BACKEND_OK=1"
-    )
-)
-if not defined BACKEND_OK (
-    echo [WARN] Backend did not become ready within 45 seconds. Check the backend console window.
-    goto :fail
-) else (
-    echo [%time:~0,8%]       Backend is ready.
-)
-
-echo [%time:~0,8%] [5/5] Starting frontend...
 start "Interview Assistant Frontend" /D "%FRONTEND_DIR%" /MIN cmd /c "npm run dev ^& pause"
 
-set "FRONTEND_OK="
-for /l %%i in (1,1,45) do (
-    if not defined FRONTEND_OK (
-        ping -n 2 127.0.0.1 >nul
-        netstat -ano | findstr /R /C:":%FRONTEND_PORT% " | findstr /R /C:"LISTENING" >nul 2>&1
-        if !errorlevel! equ 0 set "FRONTEND_OK=1"
-    )
-)
-
-echo.
-if not defined FRONTEND_OK (
-    echo [WARN] Frontend did not become ready within 45 seconds. Check the minimized frontend window.
-    echo.
+echo [%time:~0,8%] [5/5] Waiting for backend and frontend (fast 200ms poll + warm-up)...
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$be=$false;$fe=$false;$deadline=(Get-Date).AddSeconds(45);while((-not $be -or -not $fe) -and (Get-Date) -lt $deadline){if(-not $be){try{$r=Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:%BACKEND_PORT%/api/health' -TimeoutSec 2;if($r.StatusCode -eq 200){$be=$true}}catch{}};if(-not $fe){try{$r=Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:%FRONTEND_PORT%/' -TimeoutSec 2;if($r.StatusCode -eq 200){$fe=$true}}catch{}};if(-not $be -or -not $fe){Start-Sleep -Milliseconds 200}};if(-not $be){Write-Host '[WARN] Backend did not become ready within 45 seconds.';exit 1};if(-not $fe){Write-Host '[WARN] Frontend did not become ready within 45 seconds.';exit 2};exit 0"
+if errorlevel 2 (
+    powershell -NoProfile -ExecutionPolicy Bypass -File "%PROJECT_DIR%\scripts\ensure-frontend-port.ps1"
+    echo [ERROR] Frontend did not become ready. Check the minimized frontend window.
     goto :fail
 )
-
-echo [%time:~0,8%]       Frontend port is ready. Warming up the page...
-rem A listening port does not mean the page is servable yet. Request the
-rem entry HTML and the first modules so Vite finishes dependency optimization
-rem and its first transform before the browser is opened.
-powershell -NoProfile -ExecutionPolicy Bypass -File "%PROJECT_DIR%\scripts\warmup-frontend.ps1" -Port %FRONTEND_PORT%
 if errorlevel 1 (
-    echo [WARN] Frontend warm-up did not finish. The browser will still be opened.
-) else (
-    echo [%time:~0,8%]       Frontend warm-up complete.
+    echo [WARN] Backend did not become ready within 45 seconds. Check the backend console window.
+    goto :fail
 )
 
 echo ============================================
@@ -292,8 +260,6 @@ echo ============================================
 echo.
 
 start "" "http://127.0.0.1:%FRONTEND_PORT%/"
-echo [%time:~0,8%] Browser opened. This window closes in 5 seconds...
-ping -n 6 127.0.0.1 >nul
 exit /b 0
 
 :report_install_failure

@@ -45,7 +45,7 @@ MAX_REVIEW_REFS_PER_TOPIC = 3
 MAX_REVIEW_REF_CHARS = 400
 MAX_QUESTIONS = 30
 QUIZ_LLM_BATCH_SIZE = 5
-QUIZ_FAST_SINGLE_CALL_LIMIT = 8
+QUIZ_FAST_SINGLE_CALL_LIMIT = 5
 MIN_FALLBACK_EXPLANATION_CHARS = 24
 MIN_STRICT_EXPLANATION_CHARS = 60
 
@@ -1373,7 +1373,7 @@ def _request_quiz_raw_batched(
             coverage_hint,
         )
 
-    with ThreadPoolExecutor(max_workers=min(3, len(batches))) as executor:
+    with ThreadPoolExecutor(max_workers=min(6, len(batches))) as executor:
         futures = [
             executor.submit(request_batch, index, batch)
             for index, batch in enumerate(batches)

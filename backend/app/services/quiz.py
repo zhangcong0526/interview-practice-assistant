@@ -104,7 +104,7 @@ def _resolve_review_channel() -> tuple[str | None, str | None]:
     """复习模型不能把 A 厂商的 Model ID 传给 B 厂商的兼容接口。"""
     if _minimax_provider():
         if settings.deepseek_api_key:
-            return "deepseek", "deepseek-chat"
+            return "deepseek", settings.deepseek_model or "deepseek-flash"
         if settings.ark_api_key and settings.ark_model:
             return "ark", settings.ark_model
         return "minimax", None
@@ -115,7 +115,7 @@ def _resolve_review_fallback_channel(primary_provider: str | None) -> tuple[str 
     """主复习通道慢时切到另一个已配置厂商，避免同一模型反复超时。"""
     primary = primary_provider or settings.llm_provider
     if settings.deepseek_api_key and primary != "deepseek":
-        return "deepseek", "deepseek-chat"
+        return "deepseek", settings.deepseek_model or "deepseek-flash"
     if settings.ark_api_key and settings.ark_model and primary != "ark":
         return "ark", settings.ark_model
     if settings.minimax_api_key and settings.minimax_model and primary != "minimax":

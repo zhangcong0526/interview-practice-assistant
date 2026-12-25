@@ -44,7 +44,7 @@ MAX_REVIEW_SOURCE_CHARS = 2_400
 MAX_REVIEW_REFS_PER_TOPIC = 3
 MAX_REVIEW_REF_CHARS = 400
 MAX_QUESTIONS = 30
-QUIZ_LLM_BATCH_SIZE = 8
+QUIZ_LLM_BATCH_SIZE = 5
 QUIZ_FAST_SINGLE_CALL_LIMIT = 8
 MIN_FALLBACK_EXPLANATION_CHARS = 24
 MIN_STRICT_EXPLANATION_CHARS = 60
@@ -88,7 +88,8 @@ def _quiz_max_tokens() -> int:
             return max(2000, int(getattr(settings, "minimax_max_tokens", 16000)))
         except (TypeError, ValueError):
             return 16000
-    return 8000
+    # deepseek-flash / deepseek-v4-pro 等思考型模型同样消耗 reasoning token，给足 16000 预算避免空回复。
+    return 16000
 
 
 def _quiz_batch_size() -> int:
@@ -1213,11 +1214,11 @@ def _request_quiz_raw_once(
     quiz_model = None
     if settings.llm_provider == "ark" and settings.deepseek_api_key:
         quiz_provider = "deepseek"
-        quiz_model = "deepseek-chat"
+        quiz_model = settings.deepseek_model or "deepseek-flash"
     elif settings.llm_provider == "minimax":
         if settings.deepseek_api_key:
             quiz_provider = "deepseek"
-            quiz_model = "deepseek-chat"
+            quiz_model = settings.deepseek_model or "deepseek-flash"
         elif settings.ark_api_key and settings.ark_model:
             quiz_provider = "ark"
             quiz_model = settings.ark_model
